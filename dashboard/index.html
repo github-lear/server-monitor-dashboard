@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>服务器监控可视化大屏</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+<script src="data.js"></script>
+<style>
+:root {
+  --bg: #0b1119;
+  --card-bg: #141c28;
+  --border: #1e2d3d;
+  --text: #c8d6e5;
+  --text2: #8395a7;
+  --blue: #4dabf7;
+  --green: #51cf66;
+  --orange: #ff922b;
+  --red: #ff6b6b;
+  --purple: #cc5de8;
+  --cyan: #20c4cb;
+}
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+  font-family: system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* ── Header ── */
+.header {
+  padding: 20px 24px 0;
+  display: flex; justify-content: space-between; align-items: center;
+  flex-wrap: wrap; gap: 12px;
+}
+.header h1 { font-size: 22px; font-weight: 700; letter-spacing: 1px; }
+.header h1 span { color: var(--blue); }
+.header .time-range { font-size: 12px; color: var(--text2); background: var(--card-bg); padding: 6px 14px; border-radius: 20px; border: 1px solid var(--border); }
+
+/* ── Main Grid ── */
+.dashboard { padding: 16px 24px 32px; }
+.stats-row {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.stat-card {
+  background: var(--card-bg);
+  border: 1px solid var(--border); border-radius: 10px;
+  padding: 16px 20px;
+  display: flex; flex-direction: column; gap: 6px;
+}
+.stat-card .label { font-size: 12px; color: var(--text2); }
+.stat-card .value { font-size: 26px; font-weight: 700; }
+.stat-card .sub { font-size: 11px; color: var(--text2); }
+.c-blue  .value { color: var(--blue); }
+.c-green  .value { color: var(--green); }
+.c-orange .value { color: var(--orange); }
+.c-red    .value { color: var(--red); }
+.c-purple .value { color: var(--purple); }
+.c-cyan   .value { color: var(--cyan); }
+
+/* ── Chart Grid ── */
+.charts-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+.chart-panel {
+  background: var(--card-bg);
+  border: 1px solid var(--border); border-radius: 10px;
+  padding: 16px;
+  display: flex; flex-direction: column;
+}
+.chart-panel.full { grid-column: 1 / -1; }
+.chart-panel .chart-title { font-size: 14px; font-weight: 600; margin-bottom: 8px; color: var(--text); }
+.chart-panel .chart-box { flex: 1; min-height: 320px; }
+
+/* ── Footer ── */
+.footer { text-align: center; padding: 8px; font-size: 11px; color: var(--text2); border-top: 1px solid var(--border); margin: 0 24px; }
+
+/* ── Mobile ── */
+@media (max-width: 1024px) {
+  .stats-row { grid-template-columns: repeat(3, 1fr); }
+  .charts-grid { grid-template-columns: 1fr; }
+  .chart-panel .chart-box { min-height: 260px; }
+}
+@media (max-width: 640px) {
+  .header { padding: 14px 14px 0; }
+  .header h1 { font-size: 17px; }
+  .dashboard { padding: 10px 10px 24px; }
+  .stats-row { grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .stat-card { padding: 12px 14px; }
+  .stat-card .value { font-size: 22px; }
+  .charts-grid { gap: 10px; }
+  .chart-panel { padding: 12px; }
+  .chart-panel .chart-box { min-height: 220px; }
+}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>🖥 服务器监控<span>可视化大屏</span></h1>
+  <div class="time-range" id="timeRange">加载中...</div>
+</div>
+
+<div class="dashboard">
+  <!-- 统计卡片 -->
+  <div class="stats-row" id="statsRow"></div>
+
+  <!-- 图表区域 -->
+  <div class="charts-grid">
+    <div class="chart-panel">
+      <div class="chart-title">📊 磁盘使用率趋势 (sda~sde)</div>
+      <div class="chart-box" id="chart1"></div>
+    </div>
+    <div class="chart-panel">
+      <div class="chart-title">⚙ CPU 使用率</div>
+      <div class="chart-box" id="chart2"></div>
+    </div>
+    <div class="chart-panel">
+      <div class="chart-title">💾 磁盘读写吞吐 (扇区/s)</div>
+      <div class="chart-box" id="chart3"></div>
+    </div>
+    <div class="chart-panel">
+      <div class="chart-title">🧠 内存使用趋势</div>
+      <div class="chart-box" id="chart4"></div>
+    </div>
+    <div class="chart-panel">
+      <div class="chart-title">🖧 主机磁盘利用率排行</div>
+      <div class="chart-box" id="chart5"></div>
+    </div>
+    <div class="chart-panel">
+      <div class="chart-title">🌐 网络流量 (MB/s)</div>
+      <div class="chart-box" id="chart6"></div>
+    </div>
+    <div class="chart-panel full">
+      <div class="chart-title">⏱ 磁盘延迟 (await / svctm)</div>
+      <div class="chart-box" id="chart7"></div>
+    </div>
+  </div>
+</div>
+
+<div class="footer">Data Source: disk_tsar & pref_tsar · 20 hosts · Generated 2026-07</div>
+
+<script>
+// ── 等待数据加载 ──
+window.addEventListener('DOMContentLoaded', () => {
+  const D = window.__DATA__;
+  if (!D) { document.body.innerHTML = '<h2 style="color:red;text-align:center;padding:40px;">❌ 数据加载失败，请先运行 node build.js</h2>'; return; }
+
+  const { s, dc, pc, dh, hs, md } = D;
+
+  // ── 工具函数 ──
+  function filterDC(tag)   { return dc.filter(r  => r[8] === tag); }
+  function filterPC(tag)   { return pc.filter(r  => r[8] === tag); }
+  function dcByMod(mod)    { return dc.filter(r  => r[0] === mod).sort((a,b) => a[1].localeCompare(b[1])); }
+  function pcByMod(mod)    { return pc.filter(r  => r[0] === mod).sort((a,b) => a[1].localeCompare(b[1])); }
+  function uniq(arr)       { return [...new Set(arr)].sort(); }
+  function groupBy(arr, fn) {
+    const m = {}; arr.forEach(v => { const k = fn(v); if (!m[k]) m[k] = []; m[k].push(v); }); return m;
+  }
+
+  // ── 深色主题 ──
+  const darkTheme = {
+    textStyle: { color: '#8395a7' },
+    legend: { textStyle: { color: '#8395a7' } },
+  };
+
+  // ── Header 时间范围 ──
+  document.getElementById('timeRange').textContent = `磁盘: ${s.ds} ~ ${s.de}  |  性能: ${s.ps} ~ ${s.pe}`;
+
+  // ── 统计卡片 ──
+  const stats = [
+    { cls:'c-blue',   label:'主机总数',        value: s.h,              sub: `${hs.length} 台在线` },
+    { cls:'c-green',  label:'监控指标',        value: s.dm + s.pm,      sub: `磁盘${s.dm} + 性能${s.pm}` },
+    { cls:'c-orange', label:'磁盘日均利用率',   value: s.du + '%',       sub: `峰值 ${s.dp}%` },
+    { cls:'c-red',    label:'CPU 日均使用率',   value: s.cu + '%',       sub: `${s.pd} 天数据` },
+    { cls:'c-purple', label:'内存日均使用',     value: (s.mu/1024).toFixed(0)+'GB', sub: `${(s.mu/1024/1024*100).toFixed(1)}% 利用率` },
+    { cls:'c-cyan',   label:'数据跨度',        value: s.dd + ' 天',     sub: `${s.ds} → ${s.de}` },
+  ];
+  document.getElementById('statsRow').innerHTML = stats.map(st =>
+    `<div class="stat-card ${st.cls}"><div class="label">${st.label}</div><div class="value">${st.value}</div><div class="sub">${st.sub}</div></div>`
+  ).join('');
+
+  // ── 通用 ECharts init ──
+  function initChart(id) {
+    const dom = document.getElementById(id);
+    const chart = echarts.init(dom, null, { devicePixelRatio: window.devicePixelRatio || 1 });
+    // ResizeObserver
+    if (window.ResizeObserver) {
+      new ResizeObserver(() => chart.resize()).observe(dom);
+    }
+    window.addEventListener('resize', () => chart.resize());
+    return chart;
+  }
+
+  const COLORS = ['#4dabf7','#51cf66','#ff922b','#ff6b6b','#cc5de8','#20c4cb','#fcc419','#94d82d','#f783ac','#63e6be'];
+
+  // ────────────────────────────────────
+  // Chart 1: 磁盘使用率趋势
+  // ────────────────────────────────────
+  (function() {
+    const c = initChart('chart1');
+    const disks = ['sda','sdb','sdc','sdd','sde'];
+    const dates = uniq(filterDC('disk_util_percent').map(r => r[1]));
+    const series = disks.map((disk, i) => {
+      const rows = dcByMod(disk + '_util');
+      const dateMap = {}; rows.forEach(r => dateMap[r[1]] = r[2]);
+      return {
+        name: disk + '_util',
+        type: 'line',
+        symbol: 'none',
+        smooth: true,
+        lineStyle: { width: 1.5, color: COLORS[i] },
+        itemStyle: { color: COLORS[i] },
+        data: dates.map(d => dateMap[d] ?? null),
+      };
+    });
+    c.setOption({
+      tooltip: { trigger: 'axis', backgroundColor: '#1a2332', borderColor: '#2d3d4f', textStyle: { color: '#c8d6e5', fontSize: 12 } },
+      legend: { bottom: 0, textStyle: { color: '#8395a7', fontSize: 11 } },
+      grid: { left: 40, right: 16, top: 10, bottom: 30 },
+      xAxis: { type: 'category', data: dates, axisLine: { lineStyle: { color: '#2d3d4f' } }, axisLabel: { color: '#8395a7', fontSize: 10, rotate: 45, formatter: v => v.slice(5) } },
+      yAxis: { type: 'value', name: '%', nameTextStyle: { color: '#8395a7' }, axisLine: { lineStyle: { color: '#2d3d4f' } }, splitLine: { lineStyle: { color: '#1a2530' } }, axisLabel: { color: '#8395a7', fontSize: 10 } },
+      series,
+    });
+  })();
+
+  // ────────────────────────────────────
+  // Chart 2: CPU 使用率 (堆叠面积图)
+  // ────────────────────────────────────
+  (function() {
+    const c = initChart('chart2');
+    const mods = ['cpu_user','cpu_sys','cpu_wait','cpu_idle'];
+    const labels = ['User','Sys','Wait','Idle'];
+    const dates = uniq(pcByMod('cpu_user').map(r => r[1]));
+    const colorMap = { cpu_user: '#4dabf7', cpu_sys: '#51cf66', cpu_wait: '#ff922b', cpu_idle: '#2d3d4f' };
+    const series = mods.map(mod => {
+      const rows = pcByMod(mod);
+      const dateMap = {}; rows.forEach(r => dateMap[r[1]] = r[2]);
+      return {
+        name: labels[mods.indexOf(mod)],
+        type: 'line',
+        stack: 'cpu',
+        areaStyle: { opacity: 0.5 },
+        symbol: 'none',
+        smooth: true,
+        lineStyle: { width: 1 },
+        itemStyle: { color: colorMap[mod] },
+        data: dates.map(d => dateMap[d] ?? null),
+      };
+    });
+    c.setOption({
+      tooltip: { trigger: 'axis', backgroundColor: '#1a2332', borderColor: '#2d3d4f', textStyle: { color: '#c8d6e5', fontSize: 12 }, formatter: p => p.map(v => `${v.seriesName}: ${v.value}%`).join('<br>') },
+      legend: { bottom: 0, textStyle: { color: '#8395a7', fontSize: 11 } },
+      grid: { left: 40, right: 16, top: 10, bottom: 30 },
+      xAxis: { type: 'category', data: dates, axisLine: { lineStyle: { color: '#2d3d4f' } }, axisLabel: { color: '#8395a7', fontSize: 10, rotate: 45, formatter: v => v.slice(5) } },
+      yAxis: { type: 'value', name: '%', max: 100, nameTextStyle: { color: '#8395a7' }, axisLine: { lineStyle: { color: '#2d3d4f' } }, splitLine: { lineStyle: { color: '#1a2530' } }, axisLabel: { color: '#8395a7', fontSize: 10 } },
+      series,
+    });
+  })();
+
+  // ────────────────────────────────────
+  // Chart 3: 磁盘读写吞吐 (聚合全部磁盘)
+  // ────────────────────────────────────
+  (function() {
+    const c = initChart('chart3');
+    const rows = filterDC('disk_rw_sectors');
+    const dates = uniq(rows.map(r => r[1]));
+    const reads = {}, writes = {};
+    rows.forEach(r => {
+      const d = r[1]; const mod = r[0];
+      if (mod.endsWith('_read')) reads[d] = (reads[d]||0) + r[2];
+      if (mod.endsWith('_write')) writes[d] = (writes[d]||0) + r[2];
+    });
+    c.setOption({
+      tooltip: { trigger: 'axis', backgroundColor: '#1a2332', borderColor: '#2d3d4f', textStyle: { color: '#c8d6e5', fontSize: 12 } },
+      legend: { bottom: 0, textStyle: { color: '#8395a7', fontSize: 11 } },
+      grid: { left: 50, right: 16, top: 10, bottom: 30 },
+      xAxis: { type: 'category', data: dates, axisLine: { lineStyle: { color: '#2d3d4f' } }, axisLabel: { color: '#8395a7', fontSize: 10, rotate: 45, formatter: v => v.slice(5) } },
+      yAxis: { type: 'value', name: '扇区/s', nameTextStyle: { color: '#8395a7' }, axisLine: { lineStyle: { color: '#2d3d4f' } }, splitLine: { lineStyle: { color: '#1a2530' } }, axisLabel: { color: '#8395a7', fontSize: 10, formatter: v => (v/1000).toFixed(0)+'k' } },
+      series: [
+        { name: '总读取', type: 'bar', barWidth: '40%', itemStyle: { color: '#4dabf7', borderRadius: [4,4,0,0] }, data: dates.map(d => +(reads[d]||0).toFixed(0)) },
+        { name: '总写入', type: 'bar', barWidth: '40%', itemStyle: { color: '#ff6b6b', borderRadius: [4,4,0,0] }, data: dates.map(d => +(writes[d]||0).toFixed(0)) },
+      ],
+    });
+  })();
+
+  // ────────────────────────────────────
+  // Chart 4: 内存使用趋势
+  // ────────────────────────────────────
+  (function() {
+    const c = initChart('chart4');
+    const mods = ['mem_used','mem_free','mem_buff','mem_cache'];
+    const labels = ['Used','Free','Buffer','Cache'];
+    const colorMap = ['#ff6b6b','#51cf66','#4dabf7','#cc5de8'];
+    const dates = uniq(pcByMod('mem_used').map(r => r[1]));
+    const series = mods.map((mod, i) => {
+      const rows = pcByMod(mod);
+      const dateMap = {}; rows.forEach(r => dateMap[r[1]] = r[2]);
+      return {
+        name: labels[i], type: 'line', symbol: 'none', smooth: true,
+        lineStyle: { width: 1.5, color: colorMap[i] },
+        itemStyle: { color: colorMap[i] },
+        data: dates.map(d => dateMap[d] ? +(dateMap[d]/1024).toFixed(1) : null), // MB→GB
+      };
+    });
+    c.setOption({
+      tooltip: { trigger: 'axis', backgroundColor: '#1a2332', borderColor: '#2d3d4f', textStyle: { color: '#c8d6e5', fontSize: 12 }, formatter: p => p.map(v => `${v.seriesName}: ${v.value} GB`).join('<br>') },
+      legend: { bottom: 0, textStyle: { color: '#8395a7', fontSize: 11 } },
+      grid: { left: 45, right: 16, top: 10, bottom: 30 },
+      xAxis: { type: 'category', data: dates, axisLine: { lineStyle: { color: '#2d3d4f' } }, axisLabel: { color: '#8395a7', fontSize: 10, rotate: 45, formatter: v => v.slice(5) } },
+      yAxis: { type: 'value', name: 'GB', nameTextStyle: { color: '#8395a7' }, axisLine: { lineStyle: { color: '#2d3d4f' } }, splitLine: { lineStyle: { color: '#1a2530' } }, axisLabel: { color: '#8395a7', fontSize: 10 } },
+      series,
+    });
+  })();
+
+  // ────────────────────────────────────
+  // Chart 5: 主机磁盘利用率排行
+  // ────────────────────────────────────
+  (function() {
+    const c = initChart('chart5');
+    const data = [...dh].sort((a,b) => b[1] - a[1]); // [hostid, avg]
+    const hostMap = {}; hs.forEach(h => hostMap[h.id] = h.name);
+    c.setOption({
+      tooltip: { trigger: 'axis', backgroundColor: '#1a2332', borderColor: '#2d3d4f', textStyle: { color: '#c8d6e5', fontSize: 12 } },
+      grid: { left: 120, right: 40, top: 6, bottom: 10 },
+      xAxis: { type: 'value', name: '%', nameTextStyle: { color: '#8395a7' }, axisLine: { lineStyle: { color: '#2d3d4f' } }, splitLine: { lineStyle: { color: '#1a2530' } }, axisLabel: { color: '#8395a7', fontSize: 10 } },
+      yAxis: { type: 'category', data: data.map(d => (hostMap[d[0]]||d[0]).replace('server-','').replace('.hismartlab.cn','')).reverse(), inverse: true, axisLabel: { color: '#8395a7', fontSize: 10 }, axisLine: { lineStyle: { color: '#2d3d4f' } } },
+      series: [{
+        type: 'bar',
+        data: data.map((d, i) => ({ value: d[1], itemStyle: { color: COLORS[i % COLORS.length], borderRadius: [0,4,4,0] } })).reverse(),
+        barWidth: '60%',
+        label: { show: true, position: 'right', color: '#8395a7', fontSize: 10, formatter: p => p.value + '%' },
+      }],
+    });
+  })();
+
+  // ────────────────────────────────────
+  // Chart 6: 网络流量
+  // ────────────────────────────────────
+  (function() {
+    const c = initChart('chart6');
+    const dates = uniq(pcByMod('net_in').map(r => r[1]));
+    const netIn = {}, netOut = {};
+    pcByMod('net_in').forEach(r => netIn[r[1]] = r[2]);
+    pcByMod('net_out').forEach(r => netOut[r[1]] = r[2]);
+    c.setOption({
+      tooltip: { trigger: 'axis', backgroundColor: '#1a2332', borderColor: '#2d3d4f', textStyle: { color: '#c8d6e5', fontSize: 12 } },
+      legend: { bottom: 0, textStyle: { color: '#8395a7', fontSize: 11 } },
+      grid: { left: 45, right: 16, top: 10, bottom: 30 },
+      xAxis: { type: 'category', data: dates, axisLine: { lineStyle: { color: '#2d3d4f' } }, axisLabel: { color: '#8395a7', fontSize: 10, rotate: 45, formatter: v => v.slice(5) } },
+      yAxis: { type: 'value', name: 'MB/s', nameTextStyle: { color: '#8395a7' }, axisLine: { lineStyle: { color: '#2d3d4f' } }, splitLine: { lineStyle: { color: '#1a2530' } }, axisLabel: { color: '#8395a7', fontSize: 10 } },
+      series: [
+        { name: '入站', type: 'line', symbol: 'none', smooth: true, lineStyle: { width: 1.5, color: '#4dabf7' }, itemStyle: { color: '#4dabf7' }, areaStyle: { color: 'rgba(77,171,247,0.1)' }, data: dates.map(d => +(netIn[d]||0).toFixed(2)) },
+        { name: '出站', type: 'line', symbol: 'none', smooth: true, lineStyle: { width: 1.5, color: '#51cf66' }, itemStyle: { color: '#51cf66' }, areaStyle: { color: 'rgba(81,207,102,0.1)' }, data: dates.map(d => +(netOut[d]||0).toFixed(2)) },
+      ],
+    });
+  })();
+
+  // ────────────────────────────────────
+  // Chart 7: 磁盘延迟 (全宽)
+  // ────────────────────────────────────
+  (function() {
+    const c = initChart('chart7');
+    const dates = uniq(filterDC('disk_latency_ms').map(r => r[1]));
+    const disks = ['sda','sdb','sdc','sdd','sde'];
+    const awaitSeries = disks.map((disk, i) => {
+      const rows = dcByMod(disk + '_await');
+      const dateMap = {}; rows.forEach(r => dateMap[r[1]] = r[2]);
+      return {
+        name: disk + '_await',
+        type: 'line',
+        symbol: 'none',
+        smooth: true,
+        lineStyle: { width: 1.5, color: COLORS[i] },
+        itemStyle: { color: COLORS[i] },
+        data: dates.map(d => dateMap[d] ?? null),
+      };
+    });
+    const svctmSeries = disks.map((disk, i) => {
+      const rows = dcByMod(disk + '_svctm');
+      const dateMap = {}; rows.forEach(r => dateMap[r[1]] = r[2]);
+      return {
+        name: disk + '_svctm',
+        type: 'line',
+        symbol: 'none',
+        smooth: true,
+        lineStyle: { width: 1, type: 'dashed', color: COLORS[i] },
+        itemStyle: { color: COLORS[i] },
+        data: dates.map(d => dateMap[d] ?? null),
+      };
+    });
+    c.setOption({
+      tooltip: { trigger: 'axis', backgroundColor: '#1a2332', borderColor: '#2d3d4f', textStyle: { color: '#c8d6e5', fontSize: 12 } },
+      legend: { bottom: 0, type: 'scroll', textStyle: { color: '#8395a7', fontSize: 10 } },
+      grid: { left: 40, right: 16, top: 10, bottom: 40 },
+      xAxis: { type: 'category', data: dates, axisLine: { lineStyle: { color: '#2d3d4f' } }, axisLabel: { color: '#8395a7', fontSize: 10, rotate: 45, formatter: v => v.slice(5) } },
+      yAxis: { type: 'value', name: 'ms', nameTextStyle: { color: '#8395a7' }, axisLine: { lineStyle: { color: '#2d3d4f' } }, splitLine: { lineStyle: { color: '#1a2530' } }, axisLabel: { color: '#8395a7', fontSize: 10 } },
+      series: [...awaitSeries, ...svctmSeries],
+    });
+  })();
+
+  console.log('✅ 监控大屏已就绪');
+});
+</script>
+</body>
+</html>
